@@ -1,234 +1,149 @@
-name: Build Chromium (matrix)
-
+name: Pinned Chromium native builds
 on:
   workflow_dispatch:
     inputs:
       target_os:
-        description: 'Target OS to build (or "all")'
-        required: false
-        default: 'all'
+        description: Required native platform(s)
         type: choice
-        options: [all, linux, macos, windows, bsd]
-      chromium_ref:
-        description: 'Chromium ref to checkout (commit or tag)'
-        required: false
-        default: 'main'
-  schedule:
-    # Weekly nightly build (Sunday 02:00 UTC)
-    - cron: '0 2 * * 0'
+        options: [all, linux, windows]
+        default: all
   push:
-    tags:
-      - 'v*'  # Build & release on every version tag
-
+    tags: ['v*']
 permissions:
-  contents: write       # to upload release artifacts
-  actions: read
-
+  contents: read
 jobs:
-  # =====================================================
-  # Compute matrix dynamically (filter by target_os input)
-  # =====================================================
   setup:
-    name: Setup matrix
     runs-on: ubuntu-22.04
     outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
-      - id: set-matrix
-        shell: bash
+      - id: matrix
+        env:
+          TARGET: ${{ inputs.target_os || 'all' }}
+          LINUX_RUNNER: ${{ vars.SCHAUTO_LINUX_RUNNER || '["ubuntu-22.04"]' }}
+          WINDOWS_RUNNER: ${{ vars.SCHAUTO_WINDOWS_RUNNER || '["windows-2022"]' }}
         run: |
-          target='${{ github.event.inputs.target_os }}'
-          if [ -z "$target" ]; then target='all'; fi
-          full='[
-            {"os_short":"linux","os":"ubuntu-22.04","arch":"x64","runner":"ubuntu-22.04","chromium_target":"chrome","artifact_name":"schauto-linux-x64"},
-            {"os_short":"macos","os":"macos-14","arch":"arm64","runner":"macos-14","chromium_target":"chrome","artifact_name":"schauto-macos-arm64"},
-            {"os_short":"macos","os":"macos-13","arch":"x64","runner":"macos-13","chromium_target":"chrome","artifact_name":"schauto-macos-x64"},
-            {"os_short":"windows","os":"windows-2022","arch":"x64","runner":"windows-2022","chromium_target":"chrome","artifact_name":"schauto-windows-x64"}
-          ]'
-          if [ "$target" = "all" ]; then
-            echo "matrix=$(echo $full | jq -c .)" >> $GITHUB_OUTPUT
-          else
-            filtered=$(echo "$full" | jq -c "[.[] | select(.os_short == \"$target\")]")
-            echo "matrix=$filtered" >> $GITHUB_OUTPUT
-          fi
-
-  # =====================================================
-  # Build matrix: Linux (Ubuntu), macOS (arm64+x64), Windows
-  # =====================================================
+          node <<'JS'
+          const fs=require('fs');
+          const rows=[{platform:'linux',target:'linux-x64',runner:JSON.parse(process.env.LINUX_RUNNER),archive:'schauto-linux-x64.zip',exe:'chrome'},{platform:'windows',target:'win32-x64',runner:JSON.parse(process.env.WINDOWS_RUNNER),archive:'schauto-windows-x64.zip',exe:'chrome.exe'}];
+          if(!['all','linux','windows'].includes(process.env.TARGET))throw Error('Unsupported target');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'matrix='+JSON.stringify({include:rows.filter(x=>process.env.TARGET==='all'||x.platform===process.env.TARGET)})+'\n');
+          JS
   build:
     needs: setup
-    name: ${{ matrix.os }} / ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix:
-        include: ${{ fromJson(needs.setup.outputs.matrix) }}
-    timeout-minutes: 720   # 12h max for full Chromium build
+      matrix: ${{ fromJson(needs.setup.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ fromJSON(vars.SCHAUTO_NATIVE_TIMEOUT_MINUTES || '360') }}
+    env:
+      DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
+      SCHAUTO_BUILD_JOBS: ${{ vars.SCHAUTO_BUILD_JOBS || '4' }}
     steps:
-      - name: Checkout schauto
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          path: schauto
-
-      - name: Free disk space (Ubuntu)
-        if: matrix.os_short == 'linux'
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-                      /opt/hostedtoolcache/CodeQL "$AGENT_TOOLSDIRECTORY"
-          docker rmi $(docker image ls -aq) 2>/dev/null || true
-          df -h
-
-      - name: Install depot_tools (Linux/macOS)
-        if: matrix.os_short != 'windows'
-        run: |
-          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git $HOME/depot_tools
-          echo "$HOME/depot_tools" >> $GITHUB_PATH
-
-      - name: Install depot_tools (Windows)
-        if: matrix.os_short == 'windows'
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://storage.googleapis.com/chrome-infra/depot_tools.zip" -OutFile "$env:USERPROFILE\depot_tools.zip"
-          Expand-Archive "$env:USERPROFILE\depot_tools.zip" -DestinationPath "$env:USERPROFILE\depot_tools" -Force
-          echo "$env:USERPROFILE\depot_tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          echo "DEPOT_TOOLS_WIN_TOOLCHAIN=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Cache Chromium source
-        id: cache-chromium-src
-        uses: actions/cache@v4
+          path: framework
+      - uses: actions/setup-node@v4
         with:
-          path: chromium-src
-          key: chromium-src-${{ matrix.os_short }}-${{ matrix.arch }}-${{ github.event.inputs.chromium_ref || 'main' }}-v3
-          restore-keys: |
-            chromium-src-${{ matrix.os_short }}-${{ matrix.arch }}-
-
-      - name: Fetch Chromium source (gclient)
-        if: steps.cache-chromium-src.outputs.cache-hit != 'true'
-        timeout-minutes: 240
-        run: |
-          mkdir -p chromium-src
-          cd chromium-src
-          fetch --no-history --nohooks chromium
-          cd src
-          gclient runhooks
-        shell: bash
-
-      - name: Apply schauto source modifications
-        run: |
-          python3 schauto/build/apply-patches.py \
-            --chromium-src "$PWD/chromium-src/src" \
-            --schauto-root "$PWD/schauto"
-        shell: bash
-
-      - name: Configure GN (Linux/macOS)
-        if: matrix.os_short != 'windows'
-        run: |
-          cd chromium-src/src
-          mkdir -p out/Release
-          cp ../../schauto/build/args.gn out/Release/args.gn
-          gn gen out/Release
-
-      - name: Configure GN (Windows)
-        if: matrix.os_short == 'windows'
-        shell: pwsh
-        run: |
-          cd chromium-src/src
-          mkdir -Force out/Release
-          Copy-Item ../../schauto/build/args.gn out/Release/args.gn
-          gn gen out/Release
-
-      - name: Build Chromium (ninja)
-        timeout-minutes: 480
-        run: |
-          cd chromium-src/src
-          ninja -C out/Release ${{ matrix.chromium_target }}
-        shell: bash
-
-      - name: Package Chromium binary
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Allocate a fresh job-owned source workspace
         shell: bash
         run: |
-          cd chromium-src/src/out/Release
-          mkdir -p $GITHUB_WORKSPACE/dist
-          if [ "${{ matrix.os_short }}" = "windows" ]; then
-            7z a -mx=9 $GITHUB_WORKSPACE/dist/${{ matrix.artifact_name }}.7z \
-              chrome.exe chrome.dll *.bin *.pak resources/ locales/ \
-              icudtl.dat snapshot_blob.bin v8_context_snapshot.bin || true
-          elif [ "${{ matrix.os_short }}" = "macos" ]; then
-            tar -cJf $GITHUB_WORKSPACE/dist/${{ matrix.artifact_name }}.tar.xz \
-              "Chromium.app" || tar -cJf $GITHUB_WORKSPACE/dist/${{ matrix.artifact_name }}.tar.xz chrome
-          else
-            tar -cJf $GITHUB_WORKSPACE/dist/${{ matrix.artifact_name }}.tar.xz \
-              chrome chrome_sandbox *.bin *.pak resources/ locales/ \
-              icudtl.dat snapshot_blob.bin v8_context_snapshot.bin || true
-          fi
-          ls -lh $GITHUB_WORKSPACE/dist/
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+          node -e 'const fs=require("fs"),path=require("path"); const dir=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,"schauto-chromium-")); fs.appendFileSync(process.env.GITHUB_ENV,"CHROMIUM_WORKSPACE="+dir+"\n")'
+      - name: Check builder capacity before downloading
+        shell: bash
+        run: python -I framework/build/preflight.py "$CHROMIUM_WORKSPACE"
+      - name: Install depot_tools in a separate directory
+        shell: bash
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/schauto-depot-tools"
+          echo "$RUNNER_TEMP/schauto-depot-tools" >> "$GITHUB_PATH"
+      - name: Fetch exact source and pinned dependencies
+        shell: bash
+        run: python -I framework/build/fetch-chromium.py --workspace "$CHROMIUM_WORKSPACE" --skip-hooks
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: sudo "$CHROMIUM_WORKSPACE/src/build/install-build-deps.sh" --no-prompt
+      - name: Fetch pinned toolchains
+        shell: bash
+        run: cd "$CHROMIUM_WORKSPACE" && gclient runhooks
+      - name: Apply all patches or fail
+        shell: bash
+        run: python -I framework/build/apply-patches.py --chromium-src "$CHROMIUM_WORKSPACE/src" --schauto-root framework
+      - name: Configure and compile
+        shell: bash
+        run: |
+          mkdir -p "$CHROMIUM_WORKSPACE/src/out/Release"
+          cp framework/build/args.gn "$CHROMIUM_WORKSPACE/src/out/Release/args.gn"
+          cd "$CHROMIUM_WORKSPACE/src"
+          gn gen out/Release --fail-on-unused-args
+          autoninja -C out/Release -j "$SCHAUTO_BUILD_JOBS" chrome
+          gn desc out/Release //chrome:chrome runtime_deps > out/Release/schauto.runtime_deps
+      - name: Build framework and verify native hooks without JS fallbacks
+        shell: bash
+        env:
+          BROWSER_EXE: ${{ matrix.exe }}
+        run: |
+          cd framework
+          npm ci --ignore-scripts
+          npm test
+          node build/verify-native.cjs "$CHROMIUM_WORKSPACE/src/out/Release/$BROWSER_EXE" ../native-verification.json
+      - name: Package complete runtime dependencies
+        shell: bash
+        run: python -I framework/build/package-browser.py --chromium-src "$CHROMIUM_WORKSPACE/src" --out "$CHROMIUM_WORKSPACE/src/out/Release" --runtime-deps "$CHROMIUM_WORKSPACE/src/out/Release/schauto.runtime_deps" --verification native-verification.json --destination browser-dist --target ${{ matrix.target }}
+      - name: Install and test the extracted archive outside the build tree
+        shell: bash
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          cd framework
+          node dist/cli.js install --archive "../browser-dist/$ARCHIVE" --manifest "../browser-dist/$ARCHIVE.json" --cache-dir "$RUNNER_TEMP/schauto-browser-cache"
+          export SCHAUTO_CACHE_DIR="$RUNNER_TEMP/schauto-browser-cache"
+          export SCHAUTO_TEST_EXECUTABLE="$(node -e 'require("./dist/browser-install").resolveExecutable().then(x=>console.log(x.executablePath))')"
+          npm run test:browser
+      - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
-          path: dist/${{ matrix.artifact_name }}.*
-          retention-days: 14
-
-  # =====================================================
-  # Optional: BSD cross-compile (FreeBSD via QEMU)
-  # NOTE: Chromium does not officially support BSD; this
-  # job is best-effort and may fail. Disabled by default.
-  # =====================================================
-  build-bsd:
-    name: freebsd / x64 (best-effort)
-    runs-on: ubuntu-22.04
-    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.target_os == 'bsd' }}
-    timeout-minutes: 720
-    steps:
-      - name: Checkout schauto
-        uses: actions/checkout@v4
-      - name: Build in FreeBSD VM
-        uses: vmactions/freebsd-vm@v1
-        with:
-          usesh: true
-          prepare: |
-            pkg install -y git python3 ninja gn llvm-devel
-          run: |
-            echo "Chromium FreeBSD build is community-only and not supported by upstream."
-            echo "This job is left as scaffolding; needs custom port-style patches."
-
-  # =====================================================
-  # Release: package + npm publish on tag
-  # =====================================================
+          name: ${{ matrix.target }}
+          path: browser-dist/*
+          if-no-files-found: error
   release:
-    name: Create GitHub Release
-    needs: build
     if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
     runs-on: ubuntu-22.04
+    environment: release
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Require separately recorded normal-mode acceptance
+        env:
+          ACCEPTED_COMMIT: ${{ vars.SCHAUTO_ACCEPTANCE_COMMIT }}
+        run: |
+          test "$ACCEPTED_COMMIT" = "$GITHUB_SHA" || { echo "Functional/normal-mode acceptance has not been recorded for this commit"; exit 1; }
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/**/*
-          draft: false
-          prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-beta') }}
+          fail_on_unmatched_files: true
           generate_release_notes: true
-
   npm-publish:
-    name: Publish to npm
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
     runs-on: ubuntu-22.04
+    environment: release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          registry-url: 'https://registry.npmjs.org'
-      - run: npm ci
-      - run: npm run build
+          node-version: '22'
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --ignore-scripts
+      - run: npm test
       - run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

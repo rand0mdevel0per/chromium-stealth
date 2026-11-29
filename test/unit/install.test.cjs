@@ -1,0 +1,15 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');const {tmpdir}=require('node:os');const path=require('node:path');const {spawnSync}=require('node:child_process');
+const {installBrowser,sha256,validateManifest}=require('../../dist/browser-install');const pin=require('../../chromium-version.json');
+async function archive(extra=[]){const dir=await fs.mkdtemp(path.join(tmpdir(),'schauto-install-test-'));const target=pin.platforms[`${process.platform}-${process.arch}`];const file=path.join(dir,target.archive);const bytes='fixture executable, never launched';
+ const r=spawnSync(process.platform==='win32'?'python':'python3',['-I','-c',`import sys,json,zipfile\nwith zipfile.ZipFile(sys.argv[1],'w') as z:\n for name,data in json.loads(sys.argv[2]): z.writestr(name,data)`,file,JSON.stringify([[target.executable,bytes],...(process.platform==='win32'?[['chrome.dll',bytes]]:[]),...extra])],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);
+ const crypto=require('node:crypto');const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+ const manifest={schemaVersion:1,version:pin.version,sourceCommit:pin.sourceCommit,patchSet:pin.patchSet,platform:process.platform,arch:process.arch,executable:target.executable,executableSha256:hash,archive:target.archive,archiveSha256:await sha256(file),capabilities:['canvas-readback','webgl'],files:{[target.executable]:hash,...(process.platform==='win32'?{'chrome.dll':hash}:{})}};
+ const manifestPath=path.join(dir,'manifest.json');await fs.writeFile(manifestPath,JSON.stringify(manifest));return{dir,file,manifest,manifestPath,options:{archivePath:file,manifestPath,cacheDir:path.join(dir,'cache')}};
+}
+test('verified local installation is atomic and concurrent installs converge',async()=>{const f=await archive();try{const [a,b]=await Promise.all([installBrowser(f.options),installBrowser(f.options)]);assert.equal(a.executablePath,b.executablePath);assert.equal(await sha256(a.executablePath),f.manifest.executableSha256);assert.ok(!(await fs.readdir(path.dirname(path.dirname(a.executablePath)))).some(x=>x.endsWith('.lock')||x.startsWith('.install-')));await fs.appendFile(a.executablePath,'changed');await assert.rejects(installBrowser(f.options),/checksum mismatch/)}finally{await fs.rm(f.dir,{recursive:true,force:true})}});
+test('checksum corruption and zip traversal never install a browser',async()=>{
+ const bad=await archive();try{await fs.appendFile(bad.file,'corrupted');await assert.rejects(installBrowser(bad.options),/archive checksum/)}finally{await fs.rm(bad.dir,{recursive:true,force:true})}
+ const traversal=await archive([['../escape','bad']]);try{await assert.rejects(installBrowser(traversal.options),/Unsafe|invalid relative path/);assert.equal((await fs.readdir(traversal.options.cacheDir)).length,0)}finally{await fs.rm(traversal.dir,{recursive:true,force:true})}
+});
+test('manifest rejects stale engines and unknown architectures',()=>{assert.throws(()=>validateManifest({schemaVersion:1,version:'148.0.0.0'}),/does not match/);assert.throws(()=>validateManifest({},'linux','arm64'),/do not support/)});

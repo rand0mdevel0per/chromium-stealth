@@ -1,3 +1,5 @@
+import http from 'http'
+import https from 'https'
 import { ProxyAgent } from 'proxy-agent'
 
 export interface GeoInfo {
@@ -9,12 +11,6 @@ export interface GeoInfo {
   country_code: string
 }
 
-// Platform mapping by country
-const PLATFORM_MAP: Record<string, string> = {
-  US: 'Win32', GB: 'Win32', CA: 'MacIntel', AU: 'MacIntel',
-  DE: 'Win32', FR: 'Win32', JP: 'Win32', CN: 'Win32',
-}
-
 // Language mapping by country
 const LANGUAGE_MAP: Record<string, string> = {
   US: 'en-US', GB: 'en-GB', CA: 'en-CA', AU: 'en-AU',
@@ -23,33 +19,46 @@ const LANGUAGE_MAP: Record<string, string> = {
 }
 
 const FALLBACK: GeoInfo = {
-  timezone: 'America/New_York', language: 'en-US', platform: 'Win32',
-  latitude: 37.7749, longitude: -122.4194, country_code: 'US',
+  timezone: 'America/New_York', language: 'en-US', platform: '',
+  latitude: 40.7128, longitude: -74.0060, country_code: 'US',
 }
 
-async function tryProvider(url: string, agent: any): Promise<any | null> {
+export async function tryProvider(url: string, agent: ProxyAgent, timeoutMs = 4000): Promise<any | null> {
   try {
-    const res = await fetch(url, {
-      // @ts-ignore
-      agent,
-      headers: { 'User-Agent': 'Mozilla/5.0' },
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => req.destroy(new Error('Geo lookup timed out')), timeoutMs)
+      const req = (new URL(url).protocol === 'https:' ? https : http).get(url, {
+        agent, headers: { 'User-Agent': 'browser-geo-client' },
+      }, response => {
+        let text = ''
+        response.setEncoding('utf8')
+        response.on('data', chunk => {
+          text += chunk
+          if (text.length > 1024 * 1024) req.destroy(new Error('Geo response too large'))
+        })
+        response.on('error', reject)
+        response.on('end', () => {
+          try { resolve(response.statusCode === 200 ? JSON.parse(text) : null) }
+          catch { resolve(null) }
+        })
+      })
+      req.on('error', reject)
+      req.on('close', () => clearTimeout(timer))
     })
-    const text = await res.text()
-    if (text.trim().startsWith('{') || text.trim().startsWith('[')) return JSON.parse(text)
-    return null
   } catch { return null }
 }
 
 export async function resolveProxyGeo(proxy: string): Promise<GeoInfo> {
-  const agent = new ProxyAgent({ getProxyForUrl: () => proxy })
+  const agent = new ProxyAgent({ getProxyForUrl: () => proxy.replace(/^socks5:/, 'socks5h:') })
 
+  try {
   // Try ip-api.com (free, no auth, JSON), then ipwho.is, then ipapi.co
   const a = await tryProvider('http://ip-api.com/json/?fields=status,country,countryCode,timezone,lat,lon,query', agent)
   if (a && a.status === 'success') {
     return {
       timezone: a.timezone || FALLBACK.timezone,
       language: LANGUAGE_MAP[a.countryCode] || 'en-US',
-      platform: PLATFORM_MAP[a.countryCode] || 'Win32',
+      platform: '',
       latitude: a.lat ?? FALLBACK.latitude,
       longitude: a.lon ?? FALLBACK.longitude,
       country_code: a.countryCode || 'US',
@@ -61,7 +70,7 @@ export async function resolveProxyGeo(proxy: string): Promise<GeoInfo> {
     return {
       timezone: b.timezone?.id || FALLBACK.timezone,
       language: LANGUAGE_MAP[b.country_code] || 'en-US',
-      platform: PLATFORM_MAP[b.country_code] || 'Win32',
+      platform: '',
       latitude: b.latitude ?? FALLBACK.latitude,
       longitude: b.longitude ?? FALLBACK.longitude,
       country_code: b.country_code || 'US',
@@ -73,12 +82,13 @@ export async function resolveProxyGeo(proxy: string): Promise<GeoInfo> {
     return {
       timezone: c.timezone || FALLBACK.timezone,
       language: (c.languages || 'en-US').split(',')[0],
-      platform: PLATFORM_MAP[c.country_code] || 'Win32',
+      platform: '',
       latitude: c.latitude ?? FALLBACK.latitude,
       longitude: c.longitude ?? FALLBACK.longitude,
       country_code: c.country_code || 'US',
     }
   }
 
-  return FALLBACK
+  return { ...FALLBACK }
+  } finally { agent.destroy() }
 }

@@ -11,7 +11,9 @@ function hideAds() {
   });
 }
 
-hideAds();
-new MutationObserver(hideAds).observe(document.documentElement, {
-  childList: true, subtree: true
-});
+function start() {
+  hideAds();
+  new MutationObserver(hideAds).observe(document.documentElement, { childList: true, subtree: true });
+}
+if (document.documentElement) start();
+else document.addEventListener('DOMContentLoaded', start, { once: true });

@@ -1,33 +1,49 @@
-name: CI (TypeScript)
-
+name: Runtime and package CI
 on:
   push:
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'package.json'
-      - 'tsconfig.json'
+    paths: ['src/**', 'test/**', 'build/**', 'chromium-patches/**', 'extensions/**', 'package*.json', 'chromium-version.json', 'tsconfig.json', '.github/workflows/**']
   pull_request:
     branches: [main]
-
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  build:
-    runs-on: ubuntu-22.04
+  test:
     strategy:
+      fail-fast: false
       matrix:
-        node-version: ['18', '20', '22']
+        os: [ubuntu-22.04, windows-2022]
+        node: ['18', '22', '24']
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'npm'
-      - run: npm ci
-      - run: npm run build
-      - name: Verify dist
-        run: |
-          test -f dist/index.js
-          test -f dist/index.d.ts
-          test -f dist/browser.js
-          test -f dist/cdp-client.js
-          ls -la dist/
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: python -I -m unittest discover -s test/patches
+      - run: npm pack --dry-run
+      - name: Read fixed Chrome test version
+        id: pin
+        shell: bash
+        run: echo "version=$(node -p 'require("./chromium-version.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Install stock Chrome for runtime validation only
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: ${{ steps.pin.outputs.version }}
+          install-dependencies: true
+      - name: Real browser tests (not native-patch certification)
+        run: npm run test:browser
+        env:
+          SCHAUTO_TEST_EXECUTABLE: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Verify actual npm tarball in a clean consumer project
+        run: npm run test:package
+        env:
+          SCHAUTO_TEST_EXECUTABLE: ${{ steps.chrome.outputs.chrome-path }}

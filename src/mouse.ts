@@ -28,6 +28,8 @@ export class Mouse {
 
   // Move mouse along bezier curve with jitter
   async move(target: Point, steps = 25): Promise<void> {
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isInteger(steps) || steps < 1) throw new Error('Invalid mouse coordinates or steps')
+    await this.send('Page.bringToFront', {})
     const from = this.pos
     // Random control points for natural curve
     const cp1: Point = {
@@ -66,6 +68,8 @@ export class Mouse {
   async scroll(target: Point, deltaY: number): Promise<void> {
     await this.move(target)
     // Break scroll into small steps
+    if (!Number.isFinite(deltaY)) throw new Error('Invalid scroll delta')
+    if (!deltaY) return
     const steps = Math.ceil(Math.abs(deltaY) / 100)
     const step = deltaY / steps
     for (let i = 0; i < steps; i++) {

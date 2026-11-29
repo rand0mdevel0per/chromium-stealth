@@ -1,0 +1,67 @@
+[
+  {
+    "path": "third_party/blink/renderer/core/frame/local_frame.h",
+    "before": "class FrameConsole;",
+    "after": "class FingerprintToolkit;  // schauto-158\nclass FrameConsole;"
+  },
+  {
+    "path": "third_party/blink/renderer/core/frame/local_frame.h",
+    "before": " private:\n  friend class FrameNavigationDisabler;",
+    "after": "  // schauto-158: identity belongs to the resolved launch profile.\n  FingerprintToolkit* GetFingerprintToolkit() { return fingerprint_toolkit_.get(); }\n\n private:\n  std::unique_ptr<FingerprintToolkit> fingerprint_toolkit_;\n  friend class FrameNavigationDisabler;"
+  },
+  {
+    "path": "third_party/blink/renderer/core/frame/local_frame.cc",
+    "before": "#include \"third_party/blink/renderer/core/frame/local_frame.h\"",
+    "after": "#include \"third_party/blink/renderer/core/frame/local_frame.h\"\n#include \"third_party/blink/renderer/core/privacy/fingerprint_toolkit.h\"  // schauto-158"
+  },
+  {
+    "path": "third_party/blink/renderer/core/frame/local_frame.cc",
+    "before": "    std::unique_ptr<base::UnguessableToken> sandbox_origin_token) {\n  if (!policy_container) {",
+    "after": "    std::unique_ptr<base::UnguessableToken> sandbox_origin_token) {\n  // schauto-158: flags are explicitly forwarded to renderers.\n  fingerprint_toolkit_ = FingerprintToolkit::CreateFromCommandLine();\n  if (!policy_container) {"
+  },
+  {
+    "path": "third_party/blink/renderer/core/BUILD.gn",
+    "before": "  sources += blink_core_sources_bindings",
+    "after": "  sources += blink_core_sources_bindings\n  # schauto-158: compile once, with the core component export configuration.\n  sources += [ \"privacy/fingerprint_toolkit.cc\", \"privacy/fingerprint_toolkit.h\" ]"
+  },
+  {
+    "path": "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc",
+    "before": "#include \"third_party/blink/renderer/core/frame/web_feature.h\"",
+    "after": "#include \"third_party/blink/renderer/core/frame/web_feature.h\"\n#include \"third_party/blink/renderer/core/frame/local_frame.h\"\n#include \"third_party/blink/renderer/core/privacy/fingerprint_toolkit.h\"  // schauto-158"
+  },
+  {
+    "path": "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc",
+    "before": "  return image_data;\n}\n\nvoid BaseRenderingContext2D::putImageData(ImageData* data,",
+    "after": "  // schauto-158: perturb only the returned uint8 readback, not backing pixels.\n  if (HTMLCanvasElement* element = HostAsHTMLCanvasElement()) {\n    if (LocalFrame* frame = element->GetDocument().GetFrame()) {\n      if (auto* toolkit = frame->GetFingerprintToolkit()) {\n        if (image_data->data()->IsUint8ClampedArray()) {\n          auto bytes = image_data->data()->GetAsUint8ClampedArray();\n          toolkit->PerturbImageData(bytes->AsSpan());\n        }\n      }\n    }\n  }\n  return image_data;\n}\n\nvoid BaseRenderingContext2D::putImageData(ImageData* data,"
+  },
+  {
+    "path": "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc",
+    "before": "#include \"third_party/blink/renderer/core/frame/local_frame.h\"",
+    "after": "#include \"third_party/blink/renderer/core/frame/local_frame.h\"\n#include \"third_party/blink/renderer/core/privacy/fingerprint_toolkit.h\"  // schauto-158"
+  },
+  {
+    "path": "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc",
+    "before": "    case GL_VENDOR:\n",
+    "after": "    case GL_VENDOR:\n      // schauto-158: preserve the GL switch semantics and selected device identity.\n      if (canvas() && canvas()->GetDocument().GetFrame()) {\n        if (auto* toolkit = canvas()->GetDocument().GetFrame()->GetFingerprintToolkit()) {\n          if (!toolkit->SpoofWebGLVendor().empty()) return WebGLAny(script_state, toolkit->SpoofWebGLVendor());\n        }\n      }\n"
+  },
+  {
+    "path": "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc",
+    "before": "    case GL_RENDERER:\n",
+    "after": "    case GL_RENDERER:\n      // schauto-158: preserve the GL switch semantics and selected device identity.\n      if (canvas() && canvas()->GetDocument().GetFrame()) {\n        if (auto* toolkit = canvas()->GetDocument().GetFrame()->GetFingerprintToolkit()) {\n          if (!toolkit->SpoofWebGLRenderer().empty()) return WebGLAny(script_state, toolkit->SpoofWebGLRenderer());\n        }\n      }\n"
+  },
+  {
+    "path": "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc",
+    "before": "    case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:\n      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {\n",
+    "after": "    case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:\n      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {\n        // schauto-158: do not expose debug-renderer values without the extension.\n        if (canvas() && canvas()->GetDocument().GetFrame()) {\n          if (auto* toolkit = canvas()->GetDocument().GetFrame()->GetFingerprintToolkit()) {\n            if (!toolkit->SpoofUnmaskedWebGLVendor().empty()) return WebGLAny(script_state, toolkit->SpoofUnmaskedWebGLVendor());\n          }\n        }\n"
+  },
+  {
+    "path": "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc",
+    "before": "    case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:\n      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {\n",
+    "after": "    case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:\n      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {\n        // schauto-158: do not expose debug-renderer values without the extension.\n        if (canvas() && canvas()->GetDocument().GetFrame()) {\n          if (auto* toolkit = canvas()->GetDocument().GetFrame()->GetFingerprintToolkit()) {\n            if (!toolkit->SpoofUnmaskedWebGLRenderer().empty()) return WebGLAny(script_state, toolkit->SpoofUnmaskedWebGLRenderer());\n          }\n        }\n"
+  },
+  {
+    "path": "chrome/browser/chrome_content_browser_client.cc",
+    "before": "  command_line->CopySwitchesFrom(browser_command_line, kCommonSwitchNames);",
+    "after": "  command_line->CopySwitchesFrom(browser_command_line, kCommonSwitchNames);\n  // schauto-158: custom flags are not automatically inherited by child processes.\n  if (process_type == switches::kRendererProcess) {\n    static const char* const kFingerprintSwitches[] = {\n      \"fingerprint-seed\",\n      \"fingerprint-timezone\",\n      \"fingerprint-language\",\n      \"fingerprint-platform\",\n      \"fingerprint-hardware-concurrency\",\n      \"fingerprint-webgl-vendor\",\n      \"fingerprint-webgl-renderer\",\n      \"fingerprint-webgl-unmasked-vendor\",\n      \"fingerprint-webgl-unmasked-renderer\",\n    };\n    command_line->CopySwitchesFrom(browser_command_line, kFingerprintSwitches);\n  }"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "version": "158.0.8127.88",
+  "sourceRef": "refs/tags/158.0.8127.88",
+  "sourceCommit": "0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e",
+  "patchSet": "schauto-158-v1",
+  "platforms": {
+    "linux-x64": { "archive": "schauto-linux-x64.zip", "executable": "chrome" },
+    "win32-x64": { "archive": "schauto-windows-x64.zip", "executable": "chrome.exe" }
+  }
+}

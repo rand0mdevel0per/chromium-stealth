@@ -1,0 +1,8 @@
+{
+  "chrome/browser/chrome_content_browser_client.cc": "235fbfdbfe13d7ce2833017f67d6a899dda5b14131e38e5f7177b62f8a4b981b",
+  "third_party/blink/renderer/core/BUILD.gn": "7b57a0073fe9e72f4519835e0c5090855a83d712e53080cbfd4d697e13342109",
+  "third_party/blink/renderer/core/frame/local_frame.cc": "a821091c405f0ec0ec958fc60383f53e1de2e15db8ad9a7ce5c23e7dd0d6145c",
+  "third_party/blink/renderer/core/frame/local_frame.h": "71f98ac2b0ce76e298e9b46ac99607b8ba757a283b98a38be47c6818c8c89e2c",
+  "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc": "6a1811ca15b17e440634a4de01f8c9ae8c0f3ef346b62c1201451a7db96ed059",
+  "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc": "f0855d5e4e04022da0046e7f3bd232d4c4573519cbd9374c68b2b7ccfa5dbeb3"
+}

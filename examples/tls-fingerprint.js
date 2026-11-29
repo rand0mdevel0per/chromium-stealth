@@ -1,4 +1,4 @@
-const {Browser} = require('./dist')
+const {Browser} = require('../dist')
 
 async function main() {
   const b = await Browser.launch({

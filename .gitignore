@@ -34,3 +34,16 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Separate new browser workspaces and local verification outputs
+chromium-158/
+browser-dist/
+test-results/
+*.tgz
+
+# Python build/test caches
+__pycache__/
+*.py[cod]
+
+# Chromium-generated unpacked-extension rule cache
+extensions/**/_metadata/

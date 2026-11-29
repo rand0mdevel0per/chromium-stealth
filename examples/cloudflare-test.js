@@ -1,5 +1,5 @@
 // Turnstile-only test on a known-working demo
-const {Browser} = require('./dist')
+const {Browser} = require('../dist')
 const fs = require('fs')
 
 async function main() {

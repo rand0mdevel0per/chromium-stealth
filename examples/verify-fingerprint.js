@@ -1,6 +1,6 @@
 // JP proxy comprehensive verification
 // Tracks chrome PID, uses graceful close(), tests fingerprint + Turnstile
-const {Browser} = require('./dist')
+const {Browser} = require('../dist')
 const fs = require('fs')
 
 async function withTimeout(p, ms, label) {

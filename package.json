@@ -1,7 +1,7 @@
 {
   "name": "schauto",
   "version": "0.2.0",
-  "description": "Stealth Chromium automation framework with kernel-level fingerprint randomization, device profiles (Pixel/iPhone/Samsung), GMS environment simulation. Bypass Cloudflare/anti-bot via real Chrome 148 TLS JA4 + per-device WebGL/Canvas/UA spoof.",
+  "description": "Cross-platform Chromium automation with runtime-synchronized device profiles, CDP emulation and optional native fingerprint patches.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -9,10 +9,17 @@
     "src/",
     "patches/",
     "chromium-patches/",
-    "extensions/",
-    "build/",
+    "extensions/adblock-plus/*.js",
+    "extensions/adblock-plus/*.json",
+    "build/*.py",
+    "build/*.sh",
+    "build/*.cjs",
+    "build/*.gn",
+    "build/*.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "chromium-version.json",
+    "test/acceptance/"
   ],
   "keywords": [
     "schauto",
@@ -45,15 +52,23 @@
   },
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node build/run-tests.cjs unit",
+    "test:browser": "npm run build && node build/run-tests.cjs integration",
+    "test:package": "npm run build && node build/test-package.cjs"
   },
   "dependencies": {
+    "extract-zip": "2.0.1",
     "proxy-agent": "^6.4.0",
+    "socks": "2.8.7",
     "ws": "^8.17.0"
   },
   "devDependencies": {
-    "typescript": "^5.4.0",
+    "@types/node": "^20.0.0",
     "@types/ws": "^8.5.10",
-    "@types/node": "^20.0.0"
+    "typescript": "^5.4.0"
+  },
+  "bin": {
+    "schauto": "dist/cli.js"
   }
 }

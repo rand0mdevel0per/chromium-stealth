@@ -9,14 +9,18 @@ export class ImageHelper {
 
   // Full page screenshot → Buffer
   async screenshot(): Promise<Buffer> {
-    const { data } = await this.send('Page.captureScreenshot', { format: 'png' })
+    await this.send('Page.bringToFront')
+    const { cssContentSize } = await this.send('Page.getLayoutMetrics')
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: cssContentSize.width, height: cssContentSize.height, scale: 1 } })
     return Buffer.from(data, 'base64')
   }
 
   // Crop a region from screenshot (x, y, width, height)
   async screenshotRegion(x: number, y: number, w: number, h: number): Promise<Buffer> {
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) throw new Error('Invalid screenshot region')
+    await this.send('Page.bringToFront')
     const { data } = await this.send('Page.captureScreenshot', {
-      format: 'png',
+      format: 'png', captureBeyondViewport: true,
       clip: { x, y, width: w, height: h, scale: 1 },
     })
     return Buffer.from(data, 'base64')
@@ -35,6 +39,7 @@ export class ImageHelper {
   async screenshotElement(selector: string): Promise<Buffer | null> {
     const box = await this.boundingBox(selector)
     if (!box) return null
-    return this.screenshotRegion(box.x, box.y, box.width, box.height)
+    const { result } = await this.send('Runtime.evaluate', { expression: '({x:scrollX,y:scrollY})', returnByValue: true })
+    return this.screenshotRegion(box.x + result.value.x, box.y + result.value.y, box.width, box.height)
   }
 }

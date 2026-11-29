@@ -1,20 +1,4 @@
-// Ad network blocklist
-const BLOCKED = [
-  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
-  'adnxs.com', 'rubiconproject.com', 'pubmatic.com', 'openx.net',
-  'advertising.com', 'taboola.com', 'outbrain.com', 'moatads.com',
-  'scorecardresearch.com', 'quantserve.com', 'amazon-adsystem.com'
-];
-
-chrome.webRequest.onBeforeRequest.addListener(
-  (details) => {
-    try {
-      const host = new URL(details.url).hostname;
-      if (BLOCKED.some(d => host === d || host.endsWith('.' + d)))
-        return { cancel: true };
-    } catch {}
-    return {};
-  },
-  { urls: ['<all_urls>'] },
-  ['blocking']
-);
+// MV3 network blocking is performed by rules.json, not unsupported webRequestBlocking.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds: ['network_blocklist'] });
+});
