@@ -32,6 +32,7 @@ def atomic_write(path, data):
 
 
 def apply(src, repo, check=False):
+    src, repo = Path(src).resolve(), Path(repo).resolve()
     config = json.loads((repo / 'chromium-version.json').read_text())
     ops_data = (repo / 'build/patches158.json').read_bytes()
     bases_data = (repo / 'build/patch-bases.json').read_bytes()

@@ -15,6 +15,7 @@ def sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 def package(src, out, dependencies, verification, destination, target):
+    src, out, destination = Path(src).resolve(), Path(out).resolve(), Path(destination).resolve()
     config = json.loads((ROOT / 'chromium-version.json').read_text())
     spec = config['platforms'][target]
     proof = json.loads(verification.read_text())
@@ -38,15 +39,16 @@ def package(src, out, dependencies, verification, destination, target):
             continue
         path = (src / entry[2:]) if entry.startswith('//') else (out / entry)
         path = path.resolve()
-        if not path.is_relative_to(out.resolve()):
+        if not path.is_relative_to(out):
             raise ValueError(f'Runtime dependency outside output directory requires an explicit packaging rule: {entry}')
         if not path.exists():
             raise ValueError(f'Missing runtime dependency: {entry}')
         for child in (path.rglob('*') if path.is_dir() else [path]):
             if child.is_file():
-                if not child.resolve().is_relative_to(out.resolve()):
+                resolved = child.resolve()
+                if not resolved.is_relative_to(out):
                     raise ValueError(f'Runtime symlink escapes output: {child}')
-                files[child.relative_to(out).as_posix()] = child
+                files[resolved.relative_to(out).as_posix()] = resolved
     if spec['executable'] not in files:
         raise ValueError('GN runtime dependency list omitted the browser executable')
     if not any(name.endswith('.pak') for name in files):
