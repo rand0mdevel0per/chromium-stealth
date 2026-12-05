@@ -32,7 +32,7 @@
   {
     "path": "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc",
     "before": "  return image_data;\n}\n\nvoid BaseRenderingContext2D::putImageData(ImageData* data,",
-    "after": "  // schauto-158: perturb only the returned uint8 readback, not backing pixels.\n  if (HTMLCanvasElement* element = HostAsHTMLCanvasElement()) {\n    if (LocalFrame* frame = element->GetDocument().GetFrame()) {\n      if (auto* toolkit = frame->GetFingerprintToolkit()) {\n        if (image_data->data()->IsUint8ClampedArray()) {\n          auto bytes = image_data->data()->GetAsUint8ClampedArray();\n          toolkit->PerturbImageData(bytes->AsSpan());\n        }\n      }\n    }\n  }\n  return image_data;\n}\n\nvoid BaseRenderingContext2D::putImageData(ImageData* data,"
+    "after": "  // schauto-158: perturb only the returned uint8 readback, not backing pixels.\n  if (HTMLCanvasElement* element = HostAsHTMLCanvasElement()) {\n    if (LocalFrame* frame = element->GetDocument().GetFrame()) {\n      if (auto* toolkit = frame->GetFingerprintToolkit()) {\n        if (image_data->GetSkColorType() == kRGBA_8888_SkColorType &&\n            !image_data->IsBufferBaseDetached()) {\n          toolkit->PerturbImageData(image_data->RawByteSpan());\n        }\n      }\n    }\n  }\n  return image_data;\n}\n\nvoid BaseRenderingContext2D::putImageData(ImageData* data,"
   },
   {
     "path": "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc",
