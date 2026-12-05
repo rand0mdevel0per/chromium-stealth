@@ -1,0 +1,9 @@
+name = "schauto-turnstile-acceptance"
+main = "src/worker.mjs"
+compatibility_date = "2026-11-01"
+
+[vars]
+TURNSTILE_ACTION = "schauto-acceptance"
+# Configure real normal-mode Turnstile credentials via Wrangler secrets (never commit keys):
+#   npx wrangler secret put TURNSTILE_SITE_KEY
+#   npx wrangler secret put TURNSTILE_SECRET_KEY
