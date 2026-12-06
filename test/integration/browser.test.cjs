@@ -67,6 +67,14 @@ test('real browser: Android and GMS survive navigation and multiple contexts',{s
   assert.match(a.first.ua,/Android 10; K/);assert.equal(a.first.platform,'Linux armv8l');
   assert.equal(a.hints.platform,'Android');assert.equal(a.hints.mobile,true);assert.deepEqual(a.hints.formFactors,['Mobile']);assert.equal(a.hints.uaFullVersion,b.runtime.fullVersion);
   assert.equal(a.ids.gsfId,await p2.evaluate(()=>window.__schauto_gms.gsfId));
+  const touchCaps=await p.evaluate(()=>({maxTouchPoints:navigator.maxTouchPoints,ontouchstart:'ontouchstart' in window,coarse:matchMedia('(pointer: coarse)').matches,hoverNone:matchMedia('(hover: none)').matches}));
+  assert.equal(touchCaps.maxTouchPoints,5);assert.equal(touchCaps.ontouchstart,true);assert.equal(touchCaps.coarse,true);assert.equal(touchCaps.hoverNone,true);
+  await p.evaluate(()=>{window.__touchEvs=[];const btn=document.querySelector('#click');for(const ev of ['touchstart','touchend','pointerdown','click'])btn.addEventListener(ev,e=>window.__touchEvs.push(ev+(e.pointerType?':'+e.pointerType:'')))});
+  const mbox=await p.image.boundingBox('#click');assert.ok(mbox);
+  await p.mouse.click({x:mbox.x+mbox.width/2,y:mbox.y+mbox.height/2});
+  assert.equal(await p.evaluate(()=>document.querySelector('#click').textContent),'clicked');
+  const touchEvs=await p.evaluate(()=>window.__touchEvs);
+  assert.ok(touchEvs.includes('touchstart')&&touchEvs.includes('pointerdown:touch')&&touchEvs.includes('click:touch'),JSON.stringify(touchEvs));
   await p.evaluate(()=>{document.cookie='contextMarker=one; Path=/; SameSite=Lax'});
   assert.match(await p2.evaluate(()=>document.cookie),/contextMarker=one/);
   const second=await b.newContext(),p3=await second.newPage();

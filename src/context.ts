@@ -98,7 +98,6 @@ export class BrowserContext {
           mobile: d.mobile, screenWidth: d.screen.width, screenHeight: d.screen.height,
         })
         await send('Emulation.setTouchEmulationEnabled', { enabled: d.hasTouch, ...(d.hasTouch ? { maxTouchPoints: d.touchPoints } : {}) })
-        if (d.hasTouch) await send('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' })
       }
       await send('Emulation.setTimezoneOverride', { timezoneId: this.geo.timezone })
       try {
@@ -128,7 +127,8 @@ export class BrowserContext {
     }
     const { sessionId } = await this.state(targetId).promise
     this.assertHealthy()
-    return new Page(this.cdp, sessionId, () => this.assertHealthy())
+    const d = this.identity?.device ?? this.device
+    return new Page(this.cdp, sessionId, () => this.assertHealthy(), { touch: Boolean(d.hasTouch && d.mobile) })
   }
 
   async close() {

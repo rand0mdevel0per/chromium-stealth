@@ -1,0 +1,8 @@
+{
+  "name": "schauto-turnstile-acceptance-worker",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "deploy": "npx --yes wrangler deploy"
+  }
+}

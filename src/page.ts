@@ -6,8 +6,8 @@ export class Page {
   readonly mouse: Mouse
   readonly image: ImageHelper
 
-  constructor(private cdp: CDPClient, private sessionId: string, private assertHealthy: () => void = () => {}) {
-    this.mouse = new Mouse(cdp, sessionId)
+  constructor(private cdp: CDPClient, private sessionId: string, private assertHealthy: () => void = () => {}, options: { touch?: boolean } = {}) {
+    this.mouse = new Mouse(cdp, sessionId, Boolean(options.touch))
     this.image = new ImageHelper(cdp, sessionId)
   }
 

@@ -166,7 +166,7 @@ export function buildGmsPreScript(config: GmsConfig): string {
 
   // ===== Pointer / Hover (mobile reports coarse pointer, no hover) =====
   // matchMedia('(pointer: coarse)') and '(hover: none)' should match true on mobile
-  // CDP setEmitTouchEventsForMouse + Emulation.setDeviceMetricsOverride mobile=true
+  // CDP Emulation.setTouchEmulationEnabled + Emulation.setDeviceMetricsOverride mobile=true
   // already set this. Defense-in-depth:
   const _matchMedia = window.matchMedia.bind(window);
   window.matchMedia = function(query) {

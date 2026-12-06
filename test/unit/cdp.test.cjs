@@ -11,3 +11,14 @@ test('startup handles split endpoints, spawn failures, early exits and timeout',
  const exited=fake(),early=waitForEndpoint(exited,100);exited.emit('exit',3,null);await assert.rejects(early,/exited before/);
  await assert.rejects(waitForEndpoint(fake(),10),/timed out/);
 });
+
+test('Mouse uses touch tap in touchMode and rejects invalid touch coordinates',async()=>{
+ const {Mouse}=require('../../dist/mouse');
+ const calls=[];const fakeCdp={send:async(m,p)=>{calls.push({m,p});return {}}};
+ const touchMouse=new Mouse(fakeCdp,'sess-1',true);
+ await assert.rejects(touchMouse.click({x:NaN,y:10}),/Invalid touch coordinates/);
+ await touchMouse.click({x:42,y:84});
+ assert.deepEqual(calls.map(c=>c.m),['Page.bringToFront','Input.dispatchTouchEvent','Input.dispatchTouchEvent']);
+ assert.equal(calls[1].p.type,'touchStart');
+ assert.equal(calls[2].p.type,'touchEnd');
+});

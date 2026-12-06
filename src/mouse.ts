@@ -20,7 +20,7 @@ function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)) }
 export class Mouse {
   private pos: Point = { x: 0, y: 0 }
 
-  constructor(private cdp: CDPClient, private sessionId: string) {}
+  constructor(private cdp: CDPClient, private sessionId: string, private touchMode = false) {}
 
   private send(method: string, params: object) {
     return this.cdp.send(method, params, this.sessionId)
@@ -52,7 +52,27 @@ export class Mouse {
     this.pos = target
   }
 
+  async tap(target: Point): Promise<void> {
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y)) throw new Error('Invalid touch coordinates')
+    await this.send('Page.bringToFront', {})
+    const pt = { x: jitter(target.x, 1), y: jitter(target.y, 1) }
+    await this.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: pt.x, y: pt.y, radiusX: 5, radiusY: 5, force: 1 }],
+    })
+    await sleep(50 + Math.random() * 100)
+    await this.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    })
+    this.pos = target
+  }
+
   async click(target: Point): Promise<void> {
+    if (this.touchMode) {
+      await this.tap(target)
+      return
+    }
     await this.move(target)
     // Small pre-click jitter
     const pt = { x: jitter(target.x, 1), y: jitter(target.y, 1) }
