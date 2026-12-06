@@ -1,13 +1,13 @@
 import { createHash } from 'crypto'
 import { constants, createReadStream, createWriteStream } from 'fs'
-import { access, chmod, copyFile, mkdir, mkdtemp, open, readFile, rename, rm, stat } from 'fs/promises'
+import { access, chmod, copyFile, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat } from 'fs/promises'
 import { homedir } from 'os'
 import { dirname, isAbsolute, join, resolve, sep } from 'path'
 import http from 'http'
 import https from 'https'
 import { pipeline } from 'stream/promises'
 import { Transform } from 'stream'
-import extract from 'extract-zip'
+import yauzl from 'yauzl'
 import { ProxyAgent } from 'proxy-agent'
 import { browserVersion } from './browser-version'
 
@@ -132,6 +132,76 @@ async function download(url: URL, destination: string, maxBytes: number, timeout
   } finally { clearTimeout(timer); agent.destroy() }
 }
 
+
+async function extractZip(archive: string, destination: string, platform: NodeJS.Platform): Promise<void> {
+  const root = await realpath(destination)
+  const zip = await new Promise<yauzl.ZipFile>((accept, reject) => {
+    yauzl.open(archive, { lazyEntries: true, decodeStrings: true, validateEntrySizes: true }, (error, file) => {
+      if (error || !file) reject(error ?? new Error('Unable to open ZIP archive'))
+      else accept(file)
+    })
+  })
+  let totalBytes = 0, totalEntries = 0
+  const seen = new Set<string>()
+  try {
+    await new Promise<void>((accept, reject) => {
+      let failed = false
+      const abort = (error: Error) => {
+        if (failed) return
+        failed = true
+        zip.close()
+        reject(error)
+      }
+      zip.on('error', abort)
+      zip.on('end', () => { if (!failed) accept() })
+      zip.on('entry', entry => {
+        if (failed) return
+        void (async () => {
+          const isDir = entry.fileName.endsWith('/')
+          const name = entry.fileName.replace(/\/$/, '')
+          const canonical = platform === 'win32' ? name.toLowerCase() : name
+          if (seen.has(canonical)) throw new Error('Duplicate ZIP entry')
+          seen.add(canonical)
+          const unixType = (entry.externalFileAttributes >>> 16) & 0o170000
+          const unixMode = (entry.externalFileAttributes >>> 16) & 0o777
+          totalEntries++
+          totalBytes += entry.uncompressedSize
+          if (!relativePath(name) || !resolve(root, name).startsWith(`${root}${sep}`) || (unixType && unixType !== 0o100000 && unixType !== 0o040000)) {
+            throw new Error('Unsafe ZIP entry')
+          }
+          if (totalBytes > 4 * 1024 ** 3 || totalEntries > 100000) throw new Error('Browser extraction exceeds limits')
+          const target = resolve(root, name)
+          if (isDir || unixType === 0o040000) {
+            await mkdir(target, { recursive: true })
+          } else {
+            const parent = dirname(target)
+            await mkdir(parent, { recursive: true })
+            const canonicalParent = await realpath(parent)
+            if (canonicalParent !== root && !canonicalParent.startsWith(`${root}${sep}`)) throw new Error('Unsafe ZIP entry')
+            const readStream = await new Promise<NodeJS.ReadableStream>((res, rej) => {
+              zip.openReadStream(entry, (err, stream) => (err || !stream ? rej(err ?? new Error('Unable to read ZIP entry')) : res(stream)))
+            })
+            let written = 0
+            const limiter = new Transform({
+              transform(chunk, _encoding, done) {
+                written += chunk.length
+                done(written > entry.uncompressedSize ? new Error('ZIP entry exceeded declared size') : null, chunk)
+              },
+            })
+            const mode = platform === 'win32' ? 0o666 : (unixMode || 0o644)
+            await pipeline(readStream, limiter, createWriteStream(target, { flags: 'wx', mode }))
+            if (platform !== 'win32' && unixMode) await chmod(target, unixMode)
+          }
+          if (!failed) zip.readEntry()
+        })().catch(abort)
+      })
+      zip.readEntry()
+    })
+  } finally {
+    zip.close()
+  }
+}
+
 export async function installBrowser(opts: InstallOptions = {}): Promise<BrowserInstallation> {
   const platform = opts.platform ?? process.platform
   const arch = opts.arch ?? process.arch
@@ -180,18 +250,7 @@ export async function installBrowser(opts: InstallOptions = {}): Promise<Browser
     if (await sha256(archive) !== manifest.archiveSha256) throw new Error('Browser archive checksum mismatch')
     const unpacked = join(staging, 'unpacked')
     await mkdir(unpacked)
-    let size = 0, entries = 0
-    const seen = new Set<string>()
-    await extract(archive, { dir: unpacked, onEntry(entry) {
-      const name = entry.fileName.replace(/\/$/, '')
-      const canonicalName = platform === 'win32' ? name.toLowerCase() : name
-      if (seen.has(canonicalName)) throw new Error('Duplicate ZIP entry')
-      seen.add(canonicalName)
-      const unixType = (entry.externalFileAttributes >>> 16) & 0o170000
-      size += entry.uncompressedSize; entries++
-      if (!relativePath(name) || !resolve(unpacked, name).startsWith(`${unpacked}${sep}`) || (unixType && unixType !== 0o100000 && unixType !== 0o040000)) throw new Error('Unsafe ZIP entry')
-      if (size > 4 * 1024 ** 3 || entries > 100000) throw new Error('Browser extraction exceeds limits')
-    } })
+    await extractZip(archive, unpacked, platform)
     const executable = join(unpacked, manifest.executable)
     for (const [name, expected] of Object.entries(manifest.files)) {
       if (await sha256(join(unpacked, name)) !== expected) throw new Error(`Extracted runtime checksum mismatch: ${name}`)

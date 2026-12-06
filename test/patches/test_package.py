@@ -22,7 +22,8 @@ class Packaging(unittest.TestCase):
         executable=config['platforms'][target]['executable']
         names=[executable,'resources.pak','icudtl.dat','chrome.dll' if target=='win32-x64' else 'libEGL.so']
         for name in names:(out/name).write_text('fixture '+name)
-        deps=base/'deps';deps.write_text('\n'.join(names))
+        deps=base/'deps';(out/'gen').mkdir();(out/'gen/devtools.js').write_text('build only')
+        deps.write_text('\n'.join(names + ['gen/devtools.js']))
         engine='chrome.dll' if target=='win32-x64' else executable
         proof={key:config[key] for key in ['version','sourceCommit','patchSet']}
         proof.update(executableSha256=packager.sha(out/executable),engineSha256=packager.sha(out/engine),capabilities=['canvas-readback','webgl'])
@@ -38,6 +39,7 @@ class Packaging(unittest.TestCase):
                 with zipfile.ZipFile(archive) as z:
                     self.assertEqual(set(z.namelist()),set(manifest['files']))
                     self.assertIn('icudtl.dat',z.namelist())
+                    self.assertNotIn('gen/devtools.js',z.namelist())
                 if target=='win32-x64':self.assertIn('chrome.dll',manifest['files'])
     def test_stale_verification_or_missing_dependency_refuses_packaging(self):
         with tempfile.TemporaryDirectory() as directory:

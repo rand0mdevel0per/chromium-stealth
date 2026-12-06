@@ -37,6 +37,10 @@ def package(src, out, dependencies, verification, destination, target):
         entry = line.strip()
         if not entry:
             continue
+        normalized = entry[2:] if entry.startswith('./') else entry
+        # gn runtime_deps for //chrome:chrome includes test-only gen/ and pyproto/ trees.
+        if normalized.startswith(('gen/', 'pyproto/')) or normalized.endswith('.info'):
+            continue
         path = (src / entry[2:]) if entry.startswith('//') else (out / entry)
         path = path.resolve()
         if not path.is_relative_to(out):
